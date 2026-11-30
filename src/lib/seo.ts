@@ -19,6 +19,8 @@ export type CommerceSeoInput = {
   photoUrl?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  /** Fiche de démonstration (is_demo) : affichée sur SpotLocal mais jamais indexée. */
+  demo?: boolean;
   /** Accroche facultative (offre ou événement du moment) placée en tête de la meta description. */
   highlight?: string | null;
 };
@@ -94,7 +96,7 @@ export function commerceHead(c: CommerceSeoInput) {
     meta: [
       { title },
       { name: "description", content: description },
-      { name: "robots", content: "index, follow" },
+      { name: "robots", content: c.demo ? "noindex, nofollow" : "index, follow" },
       { property: "og:title", content: title },
       { property: "og:description", content: description },
       { property: "og:url", content: url },

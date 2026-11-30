@@ -94,7 +94,7 @@ export const Route = createFileRoute("/site/$slug")({
     const { data: commerce } = await supabase
       .from("commerces")
       .select(
-        "id, slug, nom, trade, adresse, telephone, photo_url, logo_url, description, horaires, prestations, prestations_visibles, instagram, galerie_urls, video_url, theme_visuel, site_actif, google_rating, google_review_count, latitude, longitude, code_postal, villes(nom)",
+        "id, slug, nom, trade, adresse, telephone, photo_url, logo_url, description, horaires, prestations, prestations_visibles, instagram, galerie_urls, video_url, theme_visuel, site_actif, google_rating, google_review_count, latitude, longitude, code_postal, is_demo, villes(nom)",
       )
       .eq("slug", params.slug)
       .maybeSingle();
@@ -133,6 +133,7 @@ export const Route = createFileRoute("/site/$slug")({
     return {
       city: villeEmbed?.nom ?? "",
       codePostal: commerce.code_postal as string | null,
+      demo: commerce.is_demo as boolean,
       // Numéro fictif des fiches importées masqué ici, avant tout affichage ou lien tel:.
       commerce: { ...commerce, telephone: publicPhone(commerce.telephone) || null } as SiteCommerce,
       promos: (promos ?? []) as SitePromo[],
@@ -146,7 +147,7 @@ export const Route = createFileRoute("/site/$slug")({
         meta: [{ title: "Site introuvable — SpotLocal" }, { name: "robots", content: "noindex" }],
       };
     }
-    const { commerce, city, codePostal, promos, event } = loaderData;
+    const { commerce, city, codePostal, demo, promos, event } = loaderData;
     const seo = commerceHead({
       slug: commerce.slug,
       nom: commerce.nom,
@@ -154,6 +155,7 @@ export const Route = createFileRoute("/site/$slug")({
       city,
       // Site Pro inactif : la page reste consultable mais la canonique pointe vers la fiche.
       premium: commerce.site_actif,
+      demo,
       adresse: commerce.adresse,
       codePostal,
       telephone: commerce.telephone,

@@ -35,7 +35,7 @@ async function loadRealOffer(
   const { data: commerce } = await supabase
     .from("commerces")
     .select(
-      "id, owner_id, claimed, nom, trade, category, adresse, telephone, photo_url, description, theme_visuel, site_actif, google_rating, google_review_count, horaires, prestations, prestations_visibles, galerie_urls, latitude, longitude, code_postal, villes(nom)",
+      "id, owner_id, claimed, nom, trade, category, adresse, telephone, photo_url, description, theme_visuel, site_actif, google_rating, google_review_count, horaires, prestations, prestations_visibles, galerie_urls, latitude, longitude, code_postal, is_demo, villes(nom)",
     )
     .eq("slug", slug)
     .maybeSingle();
@@ -135,6 +135,7 @@ async function loadRealOffer(
     trade: commerce.trade,
     city: offer.city,
     premium: commerce.site_actif,
+    demo: commerce.is_demo,
     adresse: commerce.adresse,
     codePostal: commerce.code_postal,
     telephone: offer.phone || null,
