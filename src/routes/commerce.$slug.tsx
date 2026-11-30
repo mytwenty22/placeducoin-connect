@@ -27,12 +27,15 @@ import type { Horaire } from "@/lib/horaires";
 import type { Prestation } from "@/lib/prestations";
 import { getSiteTheme, type ThemeVisuel } from "@/lib/site-theme";
 import { publicPhone } from "@/lib/phone";
+import { commerceHead, type CommerceSeoInput } from "@/lib/seo";
 
-async function loadRealOffer(slug: string): Promise<Offer | null> {
+async function loadRealOffer(
+  slug: string,
+): Promise<{ offer: Offer; seo: CommerceSeoInput } | null> {
   const { data: commerce } = await supabase
     .from("commerces")
     .select(
-      "id, owner_id, claimed, nom, trade, category, adresse, telephone, photo_url, description, theme_visuel, site_actif, google_rating, google_review_count, horaires, prestations, prestations_visibles, galerie_urls, latitude, longitude, villes(nom)",
+      "id, owner_id, claimed, nom, trade, category, adresse, telephone, photo_url, description, theme_visuel, site_actif, google_rating, google_review_count, horaires, prestations, prestations_visibles, galerie_urls, latitude, longitude, code_postal, villes(nom)",
     )
     .eq("slug", slug)
     .maybeSingle();
@@ -77,7 +80,7 @@ async function loadRealOffer(slug: string): Promise<Offer | null> {
   const endsInHours = promo ? hoursLeft(promo.valide_jusqu_a) : 0;
   const photoUrl = promo?.photo_url ?? commerce.photo_url;
 
-  return {
+  const offer: Offer = {
     slug,
     shop: commerce.nom,
     trade: commerce.trade,
@@ -125,14 +128,34 @@ async function loadRealOffer(slug: string): Promise<Offer | null> {
         }
       : {}),
   };
+
+  const seo: CommerceSeoInput = {
+    slug,
+    nom: commerce.nom,
+    trade: commerce.trade,
+    city: offer.city,
+    premium: commerce.site_actif,
+    adresse: commerce.adresse,
+    codePostal: commerce.code_postal,
+    telephone: offer.phone || null,
+    description: commerce.description?.trim() || null,
+    photoUrl: commerce.photo_url,
+    latitude: commerce.latitude,
+    longitude: commerce.longitude,
+    highlight: offer.title || offer.featuredEvent?.title || null,
+  };
+  return { offer, seo };
 }
 
 export const Route = createFileRoute("/commerce/$slug")({
   validateSearch: validateOfferSearch,
   loader: async ({ params }) => {
-    const offer = (await loadRealOffer(params.slug)) ?? getOffer(params.slug);
+    const real = await loadRealOffer(params.slug);
+    if (real) return real;
+    // Données de démonstration (src/lib/placeducoin-data.ts) : affichables, mais jamais indexées.
+    const offer = getOffer(params.slug);
     if (!offer) throw notFound();
-    return { offer };
+    return { offer, seo: null };
   },
   head: ({ loaderData }) => {
     if (!loaderData) {
@@ -143,18 +166,16 @@ export const Route = createFileRoute("/commerce/$slug")({
         ],
       };
     }
-    const { offer } = loaderData;
-    const title = `${offer.shop} — ${offer.trade} à ${offer.city}`;
-    const highlight = offer.title || offer.featuredEvent?.title;
-    const description = `${highlight ? `${highlight}. ` : ""}Horaires, tarifs et coordonnées de ${offer.shop} à ${offer.city}.`;
-    return {
-      meta: [
-        { title },
-        { name: "description", content: description },
-        { property: "og:title", content: title },
-        { property: "og:description", content: description },
-      ],
-    };
+    const { offer, seo } = loaderData;
+    if (!seo) {
+      return {
+        meta: [
+          { title: `${offer.shop} – ${offer.trade} à ${offer.city} | SpotLocal` },
+          { name: "robots", content: "noindex" },
+        ],
+      };
+    }
+    return commerceHead(seo);
   },
   component: ShopSite,
 });

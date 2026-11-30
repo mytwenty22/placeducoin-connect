@@ -55,7 +55,8 @@ export default defineConfig({
           // App data (commerces, promos, stats) comes from Supabase's REST/Auth endpoints and
           // must always be fresh -- never served from the PWA cache. Only the app shell and
           // static assets are precached/cached; everything else falls through to the network.
-          navigateFallbackDenylist: [/^\/api\//],
+          // /sitemap.xml et /robots.txt doivent toujours venir du serveur, jamais de l'app shell.
+          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/robots\.txt$/],
           // Gestionnaires push / clic sur notification (public/push-sw.js).
           importScripts: ["/push-sw.js"],
           runtimeCaching: [

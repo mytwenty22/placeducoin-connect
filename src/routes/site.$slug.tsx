@@ -28,6 +28,7 @@ import { logStatEvent, isFromGoogleReferrer } from "@/lib/stats-tracking";
 import { validateOfferSearch } from "@/lib/offer-search";
 import { LEGAL_DOCS } from "@/lib/legal";
 import { publicPhone } from "@/lib/phone";
+import { commerceHead } from "@/lib/seo";
 
 type SiteCommerce = {
   id: string;
@@ -93,7 +94,7 @@ export const Route = createFileRoute("/site/$slug")({
     const { data: commerce } = await supabase
       .from("commerces")
       .select(
-        "id, slug, nom, trade, adresse, telephone, photo_url, logo_url, description, horaires, prestations, prestations_visibles, instagram, galerie_urls, video_url, theme_visuel, site_actif, google_rating, google_review_count, latitude, longitude",
+        "id, slug, nom, trade, adresse, telephone, photo_url, logo_url, description, horaires, prestations, prestations_visibles, instagram, galerie_urls, video_url, theme_visuel, site_actif, google_rating, google_review_count, latitude, longitude, code_postal, villes(nom)",
       )
       .eq("slug", params.slug)
       .maybeSingle();
@@ -127,7 +128,11 @@ export const Route = createFileRoute("/site/$slug")({
           .order("created_at", { ascending: false })
       : { data: [] };
 
+    const villeEmbed = Array.isArray(commerce.villes) ? commerce.villes[0] : commerce.villes;
+
     return {
+      city: villeEmbed?.nom ?? "",
+      codePostal: commerce.code_postal as string | null,
       // Numéro fictif des fiches importées masqué ici, avant tout affichage ou lien tel:.
       commerce: { ...commerce, telephone: publicPhone(commerce.telephone) || null } as SiteCommerce,
       promos: (promos ?? []) as SitePromo[],
@@ -137,19 +142,32 @@ export const Route = createFileRoute("/site/$slug")({
   },
   head: ({ loaderData }) => {
     if (!loaderData) {
-      return { meta: [{ title: "Site introuvable — SpotLocal" }] };
+      return {
+        meta: [{ title: "Site introuvable — SpotLocal" }, { name: "robots", content: "noindex" }],
+      };
     }
-    const { commerce } = loaderData;
+    const { commerce, city, codePostal, promos, event } = loaderData;
+    const seo = commerceHead({
+      slug: commerce.slug,
+      nom: commerce.nom,
+      trade: commerce.trade,
+      city,
+      // Site Pro inactif : la page reste consultable mais la canonique pointe vers la fiche.
+      premium: commerce.site_actif,
+      adresse: commerce.adresse,
+      codePostal,
+      telephone: commerce.telephone,
+      description: commerce.description?.trim() || null,
+      photoUrl: commerce.photo_url ?? commerce.logo_url,
+      latitude: commerce.latitude,
+      longitude: commerce.longitude,
+      highlight: promos[0]?.titre ?? event?.titre ?? null,
+    });
     return {
-      meta: [
-        { title: `${commerce.nom} — ${commerce.trade}` },
-        {
-          name: "description",
-          content: `${commerce.nom}, ${commerce.trade} à ${commerce.adresse ?? ""}.`,
-        },
-      ],
+      meta: seo.meta,
       // Serif des titres pour les thèmes Terracotta, Noir & Or et Bordeaux (src/lib/site-theme.ts).
       links: [
+        ...seo.links,
         {
           rel: "stylesheet",
           href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&display=swap",

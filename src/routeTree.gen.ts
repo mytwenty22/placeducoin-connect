@@ -17,6 +17,7 @@ import { Route as LegalRouteImport } from './routes/legal'
 import { Route as MairieRouteImport } from './routes/mairie'
 import { Route as ProRouteImport } from './routes/pro'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as CommerceSlugRouteImport } from './routes/commerce.$slug'
 import { Route as SiteSlugRouteImport } from './routes/site.$slug'
 
@@ -60,6 +61,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CommerceSlugRoute = CommerceSlugRouteImport.update({
   id: '/commerce/$slug',
   path: '/commerce/$slug',
@@ -80,6 +86,7 @@ export interface FileRoutesByFullPath {
   '/mairie': typeof MairieRoute
   '/pro': typeof ProRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/commerce/$slug': typeof CommerceSlugRoute
   '/site/$slug': typeof SiteSlugRoute
 }
@@ -92,6 +99,7 @@ export interface FileRoutesByTo {
   '/mairie': typeof MairieRoute
   '/pro': typeof ProRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/commerce/$slug': typeof CommerceSlugRoute
   '/site/$slug': typeof SiteSlugRoute
 }
@@ -105,6 +113,7 @@ export interface FileRoutesById {
   '/mairie': typeof MairieRoute
   '/pro': typeof ProRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/commerce/$slug': typeof CommerceSlugRoute
   '/site/$slug': typeof SiteSlugRoute
 }
@@ -119,6 +128,7 @@ export interface FileRouteTypes {
     | '/mairie'
     | '/pro'
     | '/reset-password'
+    | '/sitemap.xml'
     | '/commerce/$slug'
     | '/site/$slug'
   fileRoutesByTo: FileRoutesByTo
@@ -131,6 +141,7 @@ export interface FileRouteTypes {
     | '/mairie'
     | '/pro'
     | '/reset-password'
+    | '/sitemap.xml'
     | '/commerce/$slug'
     | '/site/$slug'
   id:
@@ -143,6 +154,7 @@ export interface FileRouteTypes {
     | '/mairie'
     | '/pro'
     | '/reset-password'
+    | '/sitemap.xml'
     | '/commerce/$slug'
     | '/site/$slug'
   fileRoutesById: FileRoutesById
@@ -156,6 +168,7 @@ export interface RootRouteChildren {
   MairieRoute: typeof MairieRoute
   ProRoute: typeof ProRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   CommerceSlugRoute: typeof CommerceSlugRoute
   SiteSlugRoute: typeof SiteSlugRoute
 }
@@ -218,6 +231,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/commerce/$slug': {
       id: '/commerce/$slug'
       path: '/commerce/$slug'
@@ -244,6 +264,7 @@ const rootRouteChildren: RootRouteChildren = {
   MairieRoute: MairieRoute,
   ProRoute: ProRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   CommerceSlugRoute: CommerceSlugRoute,
   SiteSlugRoute: SiteSlugRoute,
 }

@@ -1,14 +1,9 @@
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
-
+# SpotLocal — fiches commerces (/commerce/…) et Sites Pro (/site/…) ouverts à l'indexation.
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /compte
+Disallow: /reset-password
+Disallow: /api/
+
+Sitemap: https://spotlocal.fr/sitemap.xml
