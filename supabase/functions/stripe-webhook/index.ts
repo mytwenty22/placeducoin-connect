@@ -373,13 +373,18 @@ Deno.serve(async (req) => {
         break;
       case "invoice.paid": {
         // Renouvellement mensuel (ou régularisation d'un impayé) : confirme le service.
-        const invoice = event.data.object as Stripe.Invoice;
+        // L'événement arrive dans la version d'API de l'endpoint Stripe (où `subscription` a
+        // quitté la facture) : on relit la facture dans la version du SDK ci-dessus.
+        const invoice = await stripe.invoices.retrieve((event.data.object as { id: string }).id);
         if (typeof invoice.subscription === "string") await syncSubscription(invoice.subscription);
         break;
       }
-      case "charge.refunded":
-        await handleRefund(event.data.object as Stripe.Charge);
+      case "charge.refunded": {
+        // Même raison : `invoice` n'est plus sur le paiement dans les versions récentes.
+        const charge = await stripe.charges.retrieve((event.data.object as { id: string }).id);
+        await handleRefund(charge);
         break;
+      }
       default:
         break;
     }
