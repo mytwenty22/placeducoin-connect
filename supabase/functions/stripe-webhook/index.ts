@@ -4,6 +4,7 @@ import {
   type BannerTierKey,
   bannerSlotAvailable,
   bannerWindowFromNow,
+  sessionUsedBienvenue9,
 } from "../_shared/stripe-prices.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
@@ -153,6 +154,18 @@ async function activateFromSession(session: Stripe.Checkout.Session) {
         updated_at: new Date().toISOString(),
       }),
     );
+    // BIENVENUE9 utilisé : noté une fois pour toutes (première date conservée), le code n'est
+    // plus accepté ensuite pour ce commerce et le bandeau de l'Espace Pro disparaît. Le 2e mois
+    // repasse à 19 € sur le même abonnement : invoice.paid garde le Site Pro actif.
+    if (await sessionUsedBienvenue9(stripe, session)) {
+      await must(
+        admin
+          .from("commerce_billing")
+          .update({ bienvenue9_used_at: new Date().toISOString() })
+          .eq("commerce_id", commerceId)
+          .is("bienvenue9_used_at", null),
+      );
+    }
     return;
   }
 

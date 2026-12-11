@@ -4,9 +4,11 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { isValidSiret } from "../_shared/siret.ts";
 import {
   BANNER_PRICE_KEYS,
+  BIENVENUE9_CODE,
   type BannerTierKey,
   bannerSlotAvailable,
   bannerWindowFromNow,
+  findBienvenue9PromotionCode,
   verifiedPriceId,
 } from "../_shared/stripe-prices.ts";
 
@@ -169,10 +171,27 @@ Deno.serve(async (req) => {
     // Client Stripe : table privée commerce_billing (service_role uniquement).
     const { data: billing, error: billingError } = await adminClient
       .from("commerce_billing")
-      .select("stripe_customer_id")
+      .select("stripe_customer_id, bienvenue9_used_at")
       .eq("commerce_id", commerce.id)
       .maybeSingle();
     if (billingError) throw billingError;
+
+    // BIENVENUE9 : une seule fois par commerce. Après une première utilisation, plus aucun code
+    // promo n'est accepté sur le Site Pro de ce commerce (Stripe ne sait pas limiter un code
+    // existant à un usage par client). Demandé depuis le bandeau : code pré-appliqué.
+    let siteProDiscounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
+    let allowPromotionCodes = false;
+    if (type === "site_pro") {
+      const bienvenueAvailable = !billing?.bienvenue9_used_at;
+      if (body.promo === BIENVENUE9_CODE && bienvenueAvailable) {
+        const promo = await findBienvenue9PromotionCode(stripe);
+        if (promo) {
+          siteProDiscounts = [{ promotion_code: promo }];
+          metadata.promo = BIENVENUE9_CODE;
+        }
+      }
+      allowPromotionCodes = bienvenueAvailable && !siteProDiscounts;
+    }
     let customerId = billing?.stripe_customer_id ?? undefined;
     // Un client créé sur l'ancien compte Stripe n'existe pas dans le compte SpotLocal : on en
     // recrée un plutôt que de faire échouer la session.
@@ -199,14 +218,17 @@ Deno.serve(async (req) => {
       if (upsertError) throw upsertError;
     }
 
-    const session = await stripe.checkout.sessions.create({
+    const sessionParams: Stripe.Checkout.SessionCreateParams = {
       mode,
       customer: customerId,
       line_items: [lineItem],
       // Champ "Code promo" de Stripe sur l'abonnement Site Pro uniquement (BIENVENUE9 : 1er mois
       // à 9 €, LANCEMENT3M : 3 mois offerts). Pas sur l'option Vedette ni les bannières : un code
-      // non limité au produit Site Pro s'y appliquerait aussi.
-      allow_promotion_codes: type === "site_pro",
+      // non limité au produit Site Pro s'y appliquerait aussi. Stripe interdit de combiner un
+      // code pré-appliqué (discounts) et le champ de saisie.
+      ...(siteProDiscounts
+        ? { discounts: siteProDiscounts }
+        : { allow_promotion_codes: allowPromotionCodes }),
       // Même avec un code à 100 %, la carte est enregistrée : l'abonnement repasse au plein tarif
       // à la fin de la période offerte. Le webhook active le Site Pro sur une session à 0 €
       // (payment_status "no_payment_required").
@@ -219,7 +241,26 @@ Deno.serve(async (req) => {
       client_reference_id: commerce.id,
       metadata,
       subscription_data: mode === "subscription" ? { metadata } : undefined,
-    });
+    };
+
+    let session: Stripe.Checkout.Session;
+    try {
+      session = await stripe.checkout.sessions.create(sessionParams);
+    } catch (error) {
+      // BIENVENUE9 est limité dans Stripe à une première transaction : un commerce ayant déjà payé
+      // (option 9 €, bannière…) est refusé par Stripe. Message clair plutôt qu'une erreur brute.
+      if (siteProDiscounts && error instanceof Stripe.errors.StripeInvalidRequestError) {
+        console.warn("BIENVENUE9 refusé par Stripe :", error.message);
+        return jsonResponse(
+          {
+            error:
+              "Le code BIENVENUE9 est réservé à un premier paiement sur SpotLocal. Vous pouvez souscrire le Site Pro à 19 €/mois depuis l'onglet Visibilité.",
+          },
+          409,
+        );
+      }
+      throw error;
+    }
 
     return jsonResponse({ url: session.url });
   } catch (error) {

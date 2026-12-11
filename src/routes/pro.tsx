@@ -30,6 +30,7 @@ import {
 import { AppHeader } from "@/components/AppHeader";
 import { EmailPasswordLogin } from "@/components/EmailPasswordLogin";
 import { SponsorBanner } from "@/components/SponsorBanner";
+import { Bienvenue9Banner } from "@/components/Bienvenue9Banner";
 import { OfferCard } from "@/components/OfferCard";
 import { ConversionStats } from "@/components/ConversionStats";
 import { RoiStats, RoiSummaryCard } from "@/components/RoiStats";
@@ -528,6 +529,18 @@ function ProDashboard({ userId }: { userId: string }) {
     },
   });
 
+  // Offre de lancement BIENVENUE9 : compte autonome sans Site Pro actif, code jamais utilisé
+  // (voir 20261211130000_bienvenue9_offer.sql). Revérifié par create-checkout-session.
+  const bienvenue9Query = useQuery({
+    queryKey: ["offre-bienvenue9", userId, commerceQuery.data?.site_actif],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("mon_offre_bienvenue9");
+      if (error) throw error;
+      return data === true;
+    },
+    enabled: !!commerceQuery.data,
+  });
+
   const activateMutation = useMutation({
     mutationFn: async (field: "site_actif" | "boost_actif") => {
       if (!commerceQuery.data) throw new Error("Commerce introuvable.");
@@ -583,9 +596,12 @@ function ProDashboard({ userId }: { userId: string }) {
   });
 
   const checkoutMutation = useMutation({
-    mutationFn: async (type: "site_pro" | "boost") => {
+    mutationFn: async (request: "site_pro" | "boost" | "bienvenue9") => {
+      // "bienvenue9" : Site Pro avec le code BIENVENUE9 pré-appliqué (bandeau d'offre).
+      const body =
+        request === "bienvenue9" ? { type: "site_pro", promo: "BIENVENUE9" } : { type: request };
       const { data, error } = await supabase.functions.invoke("create-checkout-session", {
-        body: { type },
+        body,
       });
       if (error) throw new Error(await functionErrorMessage(error));
       if (!data?.url) throw new Error("Session de paiement Stripe invalide.");
@@ -652,6 +668,9 @@ function ProDashboard({ userId }: { userId: string }) {
   }
 
   const commerce = commerceQuery.data;
+  // Bandeau réservé aux commerçants (pas aux associations) sans Site Pro actif.
+  const bienvenue9Eligible =
+    accountType !== "association" && !commerce.site_actif && bienvenue9Query.data === true;
 
   // Fiche gratuite : l'onglet Catalogue ouvre la pop-up de mise à niveau au lieu du module.
   function navigate(next: ProScreen) {
@@ -692,6 +711,19 @@ function ProDashboard({ userId }: { userId: string }) {
             Contactez-nous à bonjour@spotlocal.fr pour la réactiver.
           </p>
         </div>
+      ) : null}
+
+      {bienvenue9Eligible && !commerce.suspended_at ? (
+        <Bienvenue9Banner
+          commerceId={commerce.id}
+          pending={checkoutMutation.isPending}
+          paymentLocked={!canCompanyPay(profile)}
+          onActivate={() => checkoutMutation.mutate("bienvenue9")}
+          onCompleteSiret={() => {
+            setScreen("options");
+            setFocusSitePro((n) => n + 1);
+          }}
+        />
       ) : null}
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -785,6 +817,7 @@ function ProDashboard({ userId }: { userId: string }) {
             onCheckoutSite={() => checkoutMutation.mutate("site_pro")}
             onCheckoutBoost={() => checkoutMutation.mutate("boost")}
             focusSitePro={focusSitePro}
+            bienvenue9Eligible={bienvenue9Eligible}
           />
         ) : null}
       </div>
@@ -821,6 +854,7 @@ function ProDashboard({ userId }: { userId: string }) {
 
       <CatalogueUpgradeDialog
         open={upgradeOpen}
+        showBienvenue9={bienvenue9Eligible}
         onOpenChange={setUpgradeOpen}
         onUpgrade={() => {
           setUpgradeOpen(false);
@@ -839,10 +873,12 @@ function CatalogueUpgradeDialog({
   open,
   onOpenChange,
   onUpgrade,
+  showBienvenue9,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpgrade: () => void;
+  showBienvenue9: boolean;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -855,9 +891,11 @@ function CatalogueUpgradeDialog({
           <DialogDescription>
             L'import CSV et le catalogue produits complet sont inclus dans l'offre Site sur mesure à
             19 €/mois. Vos produits s'affichent alors automatiquement sur votre vitrine publique.
-            <span className="mt-2 block font-semibold text-mairie">
-              Offre de lancement : 1er mois à 9 € avec le code BIENVENUE9.
-            </span>
+            {showBienvenue9 ? (
+              <span className="mt-2 block font-semibold text-mairie">
+                Offre de lancement : 1er mois à 9 € avec le code BIENVENUE9.
+              </span>
+            ) : null}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -3096,6 +3134,7 @@ function OptionsScreen({
   onCheckoutSite,
   onCheckoutBoost,
   focusSitePro = 0,
+  bienvenue9Eligible,
 }: {
   commerce: Commerce;
   userId: string;
@@ -3103,6 +3142,8 @@ function OptionsScreen({
   profile: Profile;
   /** Arrivée depuis "Passer au Pro" (/pro?ecran=options) : on amène l'offre 19 €/mois à l'écran. */
   focusSitePro?: number;
+  /** Offre BIENVENUE9 encore disponible : affichée et code promo accepté au paiement. */
+  bienvenue9Eligible: boolean;
   onProfileUpdated: () => void;
   pending: boolean;
   cancelPending: boolean;
@@ -3174,7 +3215,7 @@ function OptionsScreen({
         <p className="mt-2 text-sm text-muted-foreground">
           Débloquez votre site web sur-mesure et jusqu'à 3 offres simultanées incluses.
         </p>
-        {commerce.site_actif || proOffert ? null : (
+        {!bienvenue9Eligible ? null : (
           <p className="mt-3 rounded-xl bg-mairie/10 px-3 py-2.5 text-sm font-semibold text-mairie">
             Offre de lancement : 1er mois à 9 € avec le code{" "}
             <span className="rounded bg-card px-1.5 py-0.5 font-mono font-bold">BIENVENUE9</span>
@@ -3221,7 +3262,7 @@ function OptionsScreen({
                   ? "SIRET requis pour s'abonner"
                   : "S'abonner via Stripe"}
             </button>
-            {paymentLocked ? null : (
+            {paymentLocked || !bienvenue9Eligible ? null : (
               <p className="text-center text-xs text-muted-foreground">
                 Saisissez BIENVENUE9 (ou votre code promo) sur la page de paiement Stripe, dans «
                 Ajouter un code promotionnel ».

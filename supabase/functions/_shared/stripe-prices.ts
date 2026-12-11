@@ -88,3 +88,36 @@ export async function bannerSlotAvailable(
   if (params.tier === "exclusif") return usage.used === 0;
   return !usage.has_exclusive && usage.used < usage.max_slots;
 }
+
+// Offre de lancement du Site Pro : 1er mois à 9 € au lieu de 19 € (coupon -10 € sur 1 mois),
+// une seule fois par commerce (commerce_billing.bienvenue9_used_at).
+export const BIENVENUE9_CODE = "BIENVENUE9";
+
+async function bienvenue9PromotionCodes(stripe: Stripe) {
+  const { data } = await stripe.promotionCodes.list({ code: BIENVENUE9_CODE, limit: 10 });
+  return data;
+}
+
+/** Identifiant du code promo BIENVENUE9 actif, ou null s'il n'existe pas / plus. */
+export async function findBienvenue9PromotionCode(stripe: Stripe): Promise<string | null> {
+  const codes = await bienvenue9PromotionCodes(stripe);
+  return codes.find((c) => c.active)?.id ?? null;
+}
+
+/** Vrai si la session Checkout a été payée avec BIENVENUE9 (pré-appliqué ou saisi). */
+export async function sessionUsedBienvenue9(
+  stripe: Stripe,
+  session: Stripe.Checkout.Session,
+): Promise<boolean> {
+  if (session.metadata?.promo === BIENVENUE9_CODE) return true;
+  const expanded = await stripe.checkout.sessions.retrieve(session.id, {
+    expand: ["total_details.breakdown"],
+  });
+  const usedIds = (expanded.total_details?.breakdown?.discounts ?? [])
+    .map((d) => d.discount.promotion_code)
+    .map((p) => (typeof p === "string" ? p : (p?.id ?? null)))
+    .filter((id): id is string => !!id);
+  if (usedIds.length === 0) return false;
+  const bienvenueIds = new Set((await bienvenue9PromotionCodes(stripe)).map((c) => c.id));
+  return usedIds.some((id) => bienvenueIds.has(id));
+}

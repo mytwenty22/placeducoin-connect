@@ -376,6 +376,18 @@ function ShopSite() {
   const { offre } = Route.useSearch();
   const { session } = useSession();
   const isOwner = !!offer.ownerId && session?.user.id === offer.ownerId;
+  // Offre BIENVENUE9 rappelée au propriétaire seulement s'il y a encore droit (jamais utilisée).
+  const [bienvenue9, setBienvenue9] = useState(false);
+  useEffect(() => {
+    if (!isOwner || offer.premium) return;
+    let cancelled = false;
+    void supabase.rpc("mon_offre_bienvenue9").then(({ data }) => {
+      if (!cancelled) setBienvenue9(data === true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOwner, offer.premium]);
   const galleryImages = offer.galleryUrls?.length
     ? offer.galleryUrls
     : offer.photoUrl
@@ -527,9 +539,11 @@ function ShopSite() {
                 Catalogue complet avec fiches produits, import CSV et site sur-mesure. Cet encart
                 n'est visible que par vous.
               </p>
-              <p className="mt-1 text-sm font-semibold text-mairie">
-                Offre de lancement : 1er mois à 9 € avec le code BIENVENUE9.
-              </p>
+              {bienvenue9 ? (
+                <p className="mt-1 text-sm font-semibold text-mairie">
+                  Offre de lancement : 1er mois à 9 € avec le code BIENVENUE9.
+                </p>
+              ) : null}
             </div>
             <Link
               to="/pro"
