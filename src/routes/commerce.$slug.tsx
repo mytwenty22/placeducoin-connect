@@ -527,6 +527,9 @@ function ShopSite() {
                 Catalogue complet avec fiches produits, import CSV et site sur-mesure. Cet encart
                 n'est visible que par vous.
               </p>
+              <p className="mt-1 text-sm font-semibold text-mairie">
+                Offre de lancement : 1er mois à 9 € avec le code BIENVENUE9.
+              </p>
             </div>
             <Link
               to="/pro"

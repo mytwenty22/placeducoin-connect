@@ -39,7 +39,12 @@ import { PosterButton } from "@/components/PosterButton";
 import { ProQuickGuide } from "@/components/ProQuickGuide";
 import { ShopLocationField } from "@/components/ShopLocationField";
 import { LocalityFields } from "@/components/LocalityFields";
-import { resolveLocality, validateLocality, type LocalityValue } from "@/lib/locality";
+import {
+  functionErrorMessage,
+  resolveLocality,
+  validateLocality,
+  type LocalityValue,
+} from "@/lib/locality";
 import { geocodeAddress } from "@/lib/geocode";
 import { supabase } from "@/lib/supabase";
 import { addNotification } from "@/lib/notifications-store";
@@ -582,7 +587,7 @@ function ProDashboard({ userId }: { userId: string }) {
       const { data, error } = await supabase.functions.invoke("create-checkout-session", {
         body: { type },
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(await functionErrorMessage(error));
       if (!data?.url) throw new Error("Session de paiement Stripe invalide.");
       window.location.href = data.url;
     },
@@ -850,6 +855,9 @@ function CatalogueUpgradeDialog({
           <DialogDescription>
             L'import CSV et le catalogue produits complet sont inclus dans l'offre Site sur mesure à
             19 €/mois. Vos produits s'affichent alors automatiquement sur votre vitrine publique.
+            <span className="mt-2 block font-semibold text-mairie">
+              Offre de lancement : 1er mois à 9 € avec le code BIENVENUE9.
+            </span>
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -2616,47 +2624,31 @@ type BannerReservation = {
   tier: BannerTierKey;
   starts_at: string;
   expires_at: string | null;
+  recurring: boolean;
 };
 
 type BannerZone = { department_code: string; max_active_banners: number };
 
-// Grille tarifaire unique, identique en Haut et en Bas de page.
-const BANNER_TIERS: { key: BannerTierKey; label: string; price: number }[] = [
-  { key: "test", label: "7 jours (Test)", price: 29 },
-  { key: "standard", label: "1 mois (Standard)", price: 99 },
-  { key: "exclusif", label: "1 mois (Sponsor Exclusif)", price: 249 },
+// Grille tarifaire unique, identique en Haut et en Bas de page, en miroir des tarifs Stripe de
+// supabase/functions/_shared/stripe-prices.ts. Standard et Sponsor Exclusif sont des abonnements
+// mensuels sans engagement ; le Test est un paiement unique de 7 jours.
+const BANNER_TIERS: {
+  key: BannerTierKey;
+  label: string;
+  price: number;
+  priceLabel: string;
+  recurring: boolean;
+}[] = [
+  { key: "test", label: "Test 7 jours", price: 29, priceLabel: "29 €", recurring: false },
+  { key: "standard", label: "Standard", price: 99, priceLabel: "99 € / mois", recurring: true },
+  {
+    key: "exclusif",
+    label: "Sponsor Exclusif",
+    price: 249,
+    priceLabel: "249 € / mois",
+    recurring: true,
+  },
 ];
-
-function monthOptions(count: number) {
-  const now = new Date();
-  return Array.from({ length: count }, (_, i) => {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + i, 1));
-    const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
-    const calendarLabel = d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
-    // "Mois en cours" / "Mois +1" ... rend l'écart avec aujourd'hui immédiatement lisible, en plus
-    // du nom du mois calendaire pour lever toute ambiguïté sur la date exacte visée.
-    const relativeLabel = i === 0 ? "Mois en cours" : `Mois +${i}`;
-    return { key, label: `${relativeLabel} (${calendarLabel})`, calendarLabel };
-  });
-}
-const MONTH_OPTIONS = monthOptions(6);
-
-// Fenêtre de diffusion réelle d'une réservation : le Test démarre immédiatement pour 7 jours : les
-// formules mensuelles démarrent le 1er du mois choisi (jusqu'à 6 mois à l'avance) et courent
-// jusqu'au 1er du mois suivant.
-function bannerWindow(tier: BannerTierKey, monthKey: string): { start: Date; end: Date } {
-  if (tier === "test") {
-    const start = new Date();
-    return { start, end: new Date(start.getTime() + 7 * 24 * 3600 * 1000) };
-  }
-  const [yearStr, monthStr] = monthKey.split("-");
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  return {
-    start: new Date(Date.UTC(year, month - 1, 1)),
-    end: new Date(Date.UTC(year, month, 1)),
-  };
-}
 
 function BannerReservationCard({
   commerce,
@@ -2670,7 +2662,6 @@ function BannerReservationCard({
   const queryClient = useQueryClient();
   const [position, setPosition] = useState<"top" | "bottom">("top");
   const [tier, setTier] = useState<BannerTierKey>("test");
-  const [monthKey, setMonthKey] = useState<string>(MONTH_OPTIONS[0]!.key);
   const [bannerImageUrl, setBannerImageUrl] = useState("");
   const [uploadingBannerImage, setUploadingBannerImage] = useState(false);
 
@@ -2718,7 +2709,7 @@ function BannerReservationCard({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("banners")
-        .select("id, position, active, city_slug, tier, starts_at, expires_at")
+        .select("id, position, active, city_slug, tier, starts_at, expires_at, recurring")
         .eq("commerce_id", commerce.id)
         .order("created_at", { ascending: false });
       if (error) throw error;
@@ -2727,107 +2718,60 @@ function BannerReservationCard({
   });
 
   const departmentCode = villeQuery.data?.department_code ?? null;
-  const { start: windowStart, end: windowEnd } = bannerWindow(tier, monthKey);
 
-  // Quota strictement séparé Haut/Bas et par mois -- réserver "Bas de page" ne doit jamais être
-  // bloqué par le quota du "Haut de page", ni par un autre mois que celui visé. Un Sponsor
-  // Exclusif actif sur la fenêtre occupe la totalité des places (100% visibilité) ; sinon, chaque
-  // réservation Test/Standard actives sur la fenêtre compte pour une place parmi max_active_banners.
+  // Quota strictement séparé Haut/Bas. Un Sponsor Exclusif actif (abonnement en cours) d'un autre
+  // commerçant verrouille tout l'emplacement ; sinon chaque bannière active compte pour une place
+  // parmi max_active_banners. Même règle que le serveur (banner_slot_usage), qui la revérifie
+  // avant et après paiement.
   const capacityQuery = useQuery({
-    queryKey: [
-      "banner-active-count",
-      departmentCode,
-      position,
-      windowStart.toISOString(),
-      windowEnd.toISOString(),
-    ],
+    queryKey: ["banner-active-count", departmentCode, position, tier === "test"],
     queryFn: async () => {
-      const { data: villesInDept, error: villesError } = await supabase
-        .from("villes")
-        .select("slug")
-        .eq("department_code", departmentCode as string);
-      if (villesError) throw villesError;
-      const slugs = (villesInDept ?? []).map((v) => v.slug);
-      if (slugs.length === 0) return { used: 0, hasExclusive: false };
+      const start = new Date();
+      const end = tier === "test" ? new Date(start.getTime() + 7 * 24 * 3600 * 1000) : null;
       const { data, error } = await supabase
-        .from("banners")
-        .select("tier")
-        .in("city_slug", slugs)
-        .eq("position", position)
-        .eq("active", true)
-        .lt("starts_at", windowEnd.toISOString())
-        .or(`expires_at.is.null,expires_at.gt.${windowStart.toISOString()}`);
+        .rpc("banner_slot_usage", {
+          p_department_code: departmentCode as string,
+          p_position: position,
+          p_start: start.toISOString(),
+          p_end: end ? end.toISOString() : null,
+          p_commerce_id: commerce.id,
+        })
+        .single();
       if (error) throw error;
-      const rows = data ?? [];
-      const hasExclusive = rows.some((r) => r.tier === "exclusif");
-      return { used: hasExclusive ? Infinity : rows.length, hasExclusive };
+      const usage = data as { used: number; has_exclusive: boolean; max_slots: number };
+      return { used: usage.used, hasExclusive: usage.has_exclusive };
     },
     enabled: !!departmentCode,
   });
 
-  const reserveMutation = useMutation({
-    mutationFn: async () => {
-      // Une image dédiée (facultative) permet d'avoir un visuel différent en Haut et en Bas de
-      // page ; sans elle, les deux emplacements réutilisent le même logo/photo de la fiche, ce
-      // qui peut donner l'impression trompeuse d'une bannière "dupliquée" d'un emplacement à
-      // l'autre alors qu'il s'agit bien de deux réservations distinctes.
-      const imageUrl = bannerImageUrl.trim() || commerce.logo_url || commerce.photo_url;
-      if (!imageUrl) {
-        throw new Error(
-          "Ajoutez une image pour la bannière, ou une photo/logo à votre fiche (onglet Mon Profil), avant de réserver.",
-        );
-      }
-      if (!villeQuery.data) throw new Error("Ville introuvable.");
-      const { start, end } = bannerWindow(tier, monthKey);
-      // Empêche un double-clic de créer un doublon pour la même fenêtre (même position + même
-      // date de début), sans toucher aux réservations sur d'autres mois : une réservation à
-      // l'avance doit pouvoir coexister avec les réservations en cours. Le Test n'a pas de
-      // fenêtre stable (il démarre "maintenant" à chaque clic) : on désactive plutôt tout Test
-      // actif existant sur cette position.
-      const dedup = supabase
-        .from("banners")
-        .delete()
-        .eq("commerce_id", commerce.id)
-        .eq("position", position);
-      const { error: deleteError } =
-        tier === "test"
-          ? await dedup.eq("tier", "test").eq("active", true)
-          : await dedup.eq("starts_at", start.toISOString());
-      if (deleteError) throw new Error(deleteError.message);
-      const { error } = await supabase.from("banners").insert({
-        city_slug: villeQuery.data.slug,
-        image_url: imageUrl,
-        target_url: commerce.site_actif ? `/site/${commerce.slug}` : `/commerce/${commerce.slug}`,
-        position,
-        active: true,
-        commerce_id: commerce.id,
-        tier,
-        starts_at: start.toISOString(),
-        expires_at: end.toISOString(),
-        ...(departmentCode ? { target_departments: [departmentCode] } : {}),
-      });
-      if (error) throw new Error(error.message);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["banner-reservations", commerce.id] });
-      queryClient.invalidateQueries({ queryKey: ["banner-active-count", departmentCode] });
-      setBannerImageUrl("");
-      toast.success("Bannière réservée.");
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
   const cancelMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("banners").update({ active: false }).eq("id", id);
+    mutationFn: async (reservation: BannerReservation) => {
+      if (reservation.recurring) {
+        // Abonnement : résiliation côté Stripe en fin de période payée (sinon le prélèvement
+        // continuerait) ; l'emplacement se libère à l'arrêt effectif de l'abonnement.
+        const { data, error } = await supabase.functions.invoke("cancel-subscription", {
+          body: { bannerId: reservation.id },
+        });
+        if (error) throw new Error(await functionErrorMessage(error));
+        return (data?.expires_at as string | null) ?? null;
+      }
+      const { error } = await supabase
+        .from("banners")
+        .update({ active: false })
+        .eq("id", reservation.id);
       if (error) throw new Error(error.message);
+      return null;
     },
-    onSuccess: () => {
+    onSuccess: (expiresAt) => {
       // Invalide au sens large (préfixe de clé) pour que la place se libère immédiatement dans
-      // toutes les combinaisons position/mois déjà chargées, sans rafraîchissement manuel.
+      // toutes les combinaisons position/formule déjà chargées, sans rafraîchissement manuel.
       queryClient.invalidateQueries({ queryKey: ["banner-reservations", commerce.id] });
       queryClient.invalidateQueries({ queryKey: ["banner-active-count", departmentCode] });
-      toast.success("Réservation annulée — la place est immédiatement libérée.");
+      toast.success(
+        expiresAt
+          ? `Abonnement résilié — bannière visible jusqu'au ${new Date(expiresAt).toLocaleDateString("fr-FR")}, sans nouveau prélèvement.`
+          : "Réservation annulée — la place est immédiatement libérée.",
+      );
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -2841,9 +2785,9 @@ function BannerReservationCard({
         );
       }
       const { data, error } = await supabase.functions.invoke("create-checkout-session", {
-        body: { type: "banner", position, tier, monthKey, imageUrl },
+        body: { type: "banner", position, tier, imageUrl },
       });
-      if (error) throw new Error(error.message);
+      if (error) throw new Error(await functionErrorMessage(error));
       if (!data?.url) throw new Error("Session de paiement Stripe invalide.");
       window.location.href = data.url;
     },
@@ -2873,11 +2817,12 @@ function BannerReservationCard({
   const reservations = reservationsQuery.data ?? [];
   const maxSlots = zone?.max_active_banners ?? 5;
   const used = capacityQuery.data?.used ?? 0;
-  const availableSlots = Math.max(0, maxSlots - Math.min(used, maxSlots));
-  // Le Sponsor Exclusif exige la fenêtre totalement libre (100% visibilité) ; les autres formules
-  // exigent juste qu'il reste une place et qu'aucun Exclusif ne l'occupe déjà.
+  const hasExclusive = capacityQuery.data?.hasExclusive ?? false;
+  const availableSlots = hasExclusive ? 0 : Math.max(0, maxSlots - used);
+  // Le Sponsor Exclusif exige l'emplacement totalement libre (100% visibilité) ; les autres
+  // formules exigent une place libre et aucun Sponsor Exclusif d'un autre commerçant.
   const capacityReached = tier === "exclusif" ? used > 0 : availableSlots <= 0;
-  const price = BANNER_TIERS.find((t) => t.key === tier)?.price ?? 0;
+  const tierInfo = BANNER_TIERS.find((t) => t.key === tier);
 
   return (
     <article className="surface-card p-5">
@@ -2909,11 +2854,17 @@ function BannerReservationCard({
             const fmt = (d: Date) =>
               d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
             const tierLabel = BANNER_TIERS.find((t) => t.key === r.tier)?.label ?? r.tier;
+            const ended = !r.active || (expires !== null && expires.getTime() < now);
+            // Abonnement résilié en fin de période : encore visible jusqu'à expires_at.
+            const cancelScheduled = r.recurring && !ended && expires !== null;
             let status: string;
-            if (!r.active) status = "Annulée";
+            if (!r.active) status = r.recurring ? "Abonnement terminé" : "Annulée";
             else if (expires && expires.getTime() < now) status = "Expirée";
+            else if (cancelScheduled) status = `Résiliée — visible jusqu'au ${fmt(expires)}`;
+            else if (r.recurring) status = "Abonnement actif — renouvelé chaque mois";
             else if (starts.getTime() > now) status = `Programmée dès le ${fmt(starts)}`;
             else status = expires ? `Active jusqu'au ${fmt(expires)}` : "Active";
+            const canCancel = r.active && !ended && !cancelScheduled;
             return (
               <div
                 key={r.id}
@@ -2922,14 +2873,24 @@ function BannerReservationCard({
                 <span className="text-xs font-semibold text-foreground">
                   {r.position === "top" ? "Haut de page" : "Bas de page"} · {tierLabel} — {status}
                 </span>
-                {r.active ? (
+                {canCancel ? (
                   <button
                     type="button"
-                    onClick={() => cancelMutation.mutate(r.id)}
+                    onClick={() => {
+                      if (
+                        r.recurring &&
+                        !window.confirm(
+                          "Résilier cet abonnement ? La bannière reste visible jusqu'à la fin du mois déjà payé, sans nouveau prélèvement.",
+                        )
+                      ) {
+                        return;
+                      }
+                      cancelMutation.mutate(r);
+                    }}
                     disabled={cancelMutation.isPending}
                     className="shrink-0 text-xs font-semibold text-promo hover:underline disabled:opacity-60"
                   >
-                    Annuler
+                    {r.recurring ? "Résilier" : "Annuler"}
                   </button>
                 ) : null}
               </div>
@@ -3023,7 +2984,35 @@ function BannerReservationCard({
             <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Formule
             </span>
-            <div className="mt-1.5 flex flex-wrap gap-2">
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="rounded-xl border border-border bg-card p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                  Test puis Standard
+                </p>
+                <p className="mt-1 font-display text-base font-extrabold text-foreground">
+                  29 € les 7 jours de test
+                </p>
+                <p className="text-sm font-semibold text-foreground">puis 99 € / mois</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Testez une semaine, puis passez au Standard : abonnement mensuel sans engagement,
+                  jusqu'à {maxSlots} annonceurs par emplacement.
+                </p>
+              </div>
+              <div className="rounded-xl border border-promo/40 bg-promo/5 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-promo">
+                  Sponsor Exclusif
+                </p>
+                <p className="mt-1 font-display text-base font-extrabold text-foreground">
+                  249 € / mois
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Abonnement mensuel récurrent, sans engagement annuel ni trimestriel : vous restez
+                  le seul sponsor visible sur cet emplacement ({position === "top" ? "Haut" : "Bas"}{" "}
+                  de page, département {departmentCode}) tant que votre abonnement est actif.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
               {BANNER_TIERS.map((t) => (
                 <button
                   key={t.key}
@@ -3035,83 +3024,54 @@ function BannerReservationCard({
                       : "border-border bg-card text-foreground hover:bg-secondary"
                   }`}
                 >
-                  {t.label} · {t.price} €
+                  {t.label} · {t.priceLabel}
                 </button>
               ))}
             </div>
             <span className="mt-1 block text-xs text-muted-foreground">
               {tier === "standard"
-                ? `Standard : max ${maxSlots} réservations actives par mois et par emplacement.`
+                ? `Standard : 99 € / mois, renouvelé chaque mois, résiliable à tout moment (effet en fin de mois payé). Jusqu'à ${maxSlots} annonceurs par emplacement.`
                 : tier === "exclusif"
-                  ? "Sponsor Exclusif : 100% de la visibilité sur cet emplacement pendant le mois (aucune autre bannière ne peut être réservée en parallèle)."
-                  : "Essai courte durée, pour tester avant de s'engager sur un mois."}{" "}
+                  ? "Sponsor Exclusif : 249 € / mois, renouvelé chaque mois, résiliable à tout moment (effet en fin de mois payé). Aucune autre bannière ne peut être réservée sur cet emplacement tant que l'abonnement est actif."
+                  : "Test : 29 € pour 7 jours, paiement unique sans renouvellement."}{" "}
               Même tarif que vous soyez abonné Site Pro ou en formule gratuite.
             </span>
           </div>
 
-          {tier !== "test" ? (
-            <div>
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Mois
-              </span>
-              <select
-                value={monthKey}
-                onChange={(e) => setMonthKey(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-input bg-card px-3 py-2.5 text-sm text-foreground outline-none focus:border-navy"
-              >
-                {MONTH_OPTIONS.map((m) => (
-                  <option key={m.key} value={m.key}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-              <span className="mt-1 block text-xs text-muted-foreground">
-                Réservable jusqu'à 6 mois à l'avance — le compteur de places ci-dessous est propre à
-                chaque mois.
-              </span>
-            </div>
-          ) : null}
-
           <p className="text-xs font-semibold text-foreground">
             {tier === "exclusif"
               ? used > 0
-                ? "Fenêtre déjà occupée — indisponible en Exclusif."
-                : `Fenêtre entièrement libre (${maxSlots}/${maxSlots} places) : Exclusif disponible.`
-              : `${availableSlots}/${maxSlots} places disponibles pour ${position === "top" ? "le Haut de page" : "le Bas de page"}${tier !== "test" ? ` en ${MONTH_OPTIONS.find((m) => m.key === monthKey)?.calendarLabel}` : ""}.`}
+                ? "Emplacement déjà occupé — indisponible en Sponsor Exclusif."
+                : `Emplacement entièrement libre (${maxSlots}/${maxSlots} places) : Sponsor Exclusif disponible.`
+              : hasExclusive
+                ? `${position === "top" ? "Haut" : "Bas"} de page verrouillé par un Sponsor Exclusif.`
+                : `${availableSlots}/${maxSlots} places disponibles pour ${position === "top" ? "le Haut de page" : "le Bas de page"}.`}
           </p>
 
           {capacityReached ? (
             <p className="flex items-start gap-2 rounded-xl bg-secondary p-3 text-xs text-muted-foreground">
               <Ban className="mt-0.5 h-4 w-4 shrink-0 text-promo" />
               {tier === "exclusif"
-                ? "Le Sponsor Exclusif exige que la fenêtre soit entièrement libre. Choisissez un autre mois, emplacement ou formule."
-                : "Capacité atteinte pour cet emplacement et ce mois. Attendez qu'une place se libère, choisissez un autre mois ou contactez-nous."}
+                ? "Le Sponsor Exclusif exige que l'emplacement soit entièrement libre. Choisissez l'autre emplacement ou une autre formule."
+                : hasExclusive
+                  ? "Un Sponsor Exclusif occupe cet emplacement : il redeviendra disponible à l'arrêt de son abonnement. Essayez l'autre emplacement."
+                  : "Capacité atteinte pour cet emplacement. Attendez qu'une place se libère, choisissez l'autre emplacement ou contactez-nous."}
             </p>
           ) : (
-            <div className="space-y-2">
-              <button
-                type="button"
-                disabled={checkoutMutation.isPending || paymentLocked}
-                onClick={() => checkoutMutation.mutate()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-promo py-3 text-sm font-bold text-promo-foreground disabled:opacity-60"
-              >
-                {checkoutMutation.isPending
-                  ? "Redirection…"
-                  : paymentLocked
-                    ? "SIRET requis pour payer"
-                    : `Payer ${price} € via Stripe`}
-              </button>
-              {import.meta.env.DEV ? (
-                <button
-                  type="button"
-                  disabled={reserveMutation.isPending}
-                  onClick={() => reserveMutation.mutate()}
-                  className="w-full rounded-xl border border-input bg-card py-3 text-sm font-bold text-foreground hover:bg-secondary disabled:opacity-60"
-                >
-                  {reserveMutation.isPending ? "Réservation…" : "Réserver gratuitement (mode démo)"}
-                </button>
-              ) : null}
-            </div>
+            <button
+              type="button"
+              disabled={checkoutMutation.isPending || paymentLocked}
+              onClick={() => checkoutMutation.mutate()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-promo py-3 text-sm font-bold text-promo-foreground disabled:opacity-60"
+            >
+              {checkoutMutation.isPending
+                ? "Redirection…"
+                : paymentLocked
+                  ? "SIRET requis pour payer"
+                  : tierInfo?.recurring
+                    ? `S'abonner — ${tierInfo.priceLabel} via Stripe`
+                    : `Payer ${tierInfo?.priceLabel ?? ""} via Stripe`}
+            </button>
           )}
         </div>
       )}
@@ -3214,6 +3174,15 @@ function OptionsScreen({
         <p className="mt-2 text-sm text-muted-foreground">
           Débloquez votre site web sur-mesure et jusqu'à 3 offres simultanées incluses.
         </p>
+        {commerce.site_actif || proOffert ? null : (
+          <p className="mt-3 rounded-xl bg-mairie/10 px-3 py-2.5 text-sm font-semibold text-mairie">
+            Offre de lancement : 1er mois à 9 € avec le code{" "}
+            <span className="rounded bg-card px-1.5 py-0.5 font-mono font-bold">BIENVENUE9</span>
+            <span className="block text-xs font-normal text-muted-foreground">
+              Puis 19 €/mois, sans engagement.
+            </span>
+          </p>
+        )}
         {commerce.site_actif ? (
           <div className="mt-4 space-y-2">
             <Link
@@ -3254,8 +3223,8 @@ function OptionsScreen({
             </button>
             {paymentLocked ? null : (
               <p className="text-center text-xs text-muted-foreground">
-                Un code promo ? Saisissez-le sur la page de paiement Stripe (« Ajouter un code
-                promotionnel »).
+                Saisissez BIENVENUE9 (ou votre code promo) sur la page de paiement Stripe, dans «
+                Ajouter un code promotionnel ».
               </p>
             )}
             {import.meta.env.DEV ? (

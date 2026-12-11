@@ -1,5 +1,10 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import Stripe from "npm:stripe@17.4.0";
+import {
+  type BannerTierKey,
+  bannerSlotAvailable,
+  bannerWindowFromNow,
+} from "../_shared/stripe-prices.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   apiVersion: "2024-12-18.acacia",
@@ -19,7 +24,7 @@ async function must<T>(query: PromiseLike<{ data: T; error: { message: string } 
   return data;
 }
 
-// Abonnement en règle : le Site Pro reste actif. "past_due" aussi, le temps des relances de
+// Abonnement en règle : le service reste actif. "past_due" aussi, le temps des relances de
 // paiement de Stripe ; la suite (annulation ou "unpaid") arrive par un nouvel événement.
 const ACTIVE_STATUSES = new Set<Stripe.Subscription.Status>(["active", "trialing", "past_due"]);
 const ENDED_STATUSES = new Set<Stripe.Subscription.Status>([
@@ -28,6 +33,105 @@ const ENDED_STATUSES = new Set<Stripe.Subscription.Status>([
   "incomplete_expired",
   "paused",
 ]);
+
+// Emplacement pris entre l'ouverture de la session et le paiement (deux commerçants en même
+// temps) : on n'accorde pas l'emplacement, on rembourse et on arrête l'abonnement.
+async function refundUnavailableBanner(session: Stripe.Checkout.Session) {
+  if (typeof session.subscription === "string") {
+    const subscription = await stripe.subscriptions.retrieve(session.subscription, {
+      expand: ["latest_invoice"],
+    });
+    const invoice = subscription.latest_invoice as Stripe.Invoice | null;
+    if (invoice && invoice.amount_paid > 0 && typeof invoice.payment_intent === "string") {
+      await stripe.refunds.create({ payment_intent: invoice.payment_intent });
+    }
+    if (!ENDED_STATUSES.has(subscription.status)) {
+      await stripe.subscriptions.cancel(subscription.id);
+    }
+  } else if (typeof session.payment_intent === "string") {
+    await stripe.refunds.create({ payment_intent: session.payment_intent });
+  }
+  console.warn(
+    `Bannière refusée (emplacement pris entre-temps), paiement remboursé : session ${session.id}`,
+  );
+}
+
+async function activateBanner(session: Stripe.Checkout.Session, metadata: Stripe.Metadata) {
+  const commerceId = metadata.commerce_id;
+  const position = metadata.position as "top" | "bottom";
+  const tier = metadata.tier as BannerTierKey;
+  const subscriptionId = typeof session.subscription === "string" ? session.subscription : null;
+
+  // Événement rejoué : l'abonnement a déjà sa bannière.
+  if (subscriptionId) {
+    const existing = await must(
+      admin
+        .from("banner_subscriptions")
+        .select("banner_id")
+        .eq("stripe_subscription_id", subscriptionId)
+        .maybeSingle(),
+    );
+    if (existing) return;
+  }
+
+  const { start, end } = bannerWindowFromNow(tier);
+  const available = await bannerSlotAvailable(admin, {
+    departmentCode: metadata.department_code,
+    position,
+    tier,
+    start,
+    end,
+    commerceId,
+  });
+  if (!available) {
+    await refundUnavailableBanner(session);
+    return;
+  }
+
+  // Test : remplace un Test actif du même commerce sur cette position (pas de doublon).
+  if (tier === "test") {
+    await must(
+      admin
+        .from("banners")
+        .delete()
+        .eq("commerce_id", commerceId)
+        .eq("position", position)
+        .eq("tier", "test")
+        .eq("active", true),
+    );
+  }
+
+  const banner = await must(
+    admin
+      .from("banners")
+      .insert({
+        city_slug: metadata.city_slug,
+        image_url: metadata.image_url,
+        target_url: metadata.target_url,
+        position,
+        active: true,
+        commerce_id: commerceId,
+        tier,
+        recurring: !!subscriptionId,
+        starts_at: start.toISOString(),
+        // Abonnement : pas de date de fin, la bannière court jusqu'à l'arrêt de l'abonnement.
+        expires_at: end ? end.toISOString() : null,
+        ...(metadata.department_code ? { target_departments: [metadata.department_code] } : {}),
+      })
+      .select("id")
+      .single(),
+  );
+
+  if (subscriptionId) {
+    await must(
+      admin.from("banner_subscriptions").insert({
+        banner_id: banner.id,
+        commerce_id: commerceId,
+        stripe_subscription_id: subscriptionId,
+      }),
+    );
+  }
+}
 
 async function activateFromSession(session: Stripe.Checkout.Session) {
   // Moyen de paiement différé (SEPA…) : la session est "completed" avant l'encaissement, on attend
@@ -66,38 +170,11 @@ async function activateFromSession(session: Stripe.Checkout.Session) {
   }
 
   if (metadata.type === "banner") {
-    const position = metadata.position as "top" | "bottom";
-    const tier = metadata.tier as string;
-    // Même règle de dédoublonnage que la réservation gratuite (src/routes/pro.tsx) : un Test
-    // actif existant sur cette position est remplacé, une formule mensuelle remplace uniquement
-    // la réservation qui démarre exactement à la même date (un achat à l'avance sur un autre mois
-    // doit rester intact).
-    const dedup = admin
-      .from("banners")
-      .delete()
-      .eq("commerce_id", commerceId)
-      .eq("position", position);
-    if (tier === "test") {
-      await must(dedup.eq("tier", "test").eq("active", true));
-    } else {
-      await must(dedup.eq("starts_at", metadata.starts_at));
-    }
-    await must(
-      admin.from("banners").insert({
-        city_slug: metadata.city_slug,
-        image_url: metadata.image_url,
-        target_url: metadata.target_url,
-        position,
-        active: true,
-        commerce_id: commerceId,
-        tier,
-        starts_at: metadata.starts_at,
-        expires_at: metadata.expires_at,
-        ...(metadata.department_code ? { target_departments: [metadata.department_code] } : {}),
-      }),
-    );
+    await activateBanner(session, metadata);
   }
 }
+
+// --- Abonnements Site Pro ---------------------------------------------------------------------
 
 async function commercesOfSubscription(subscriptionId: string) {
   const billing = await must(
@@ -109,7 +186,7 @@ async function commercesOfSubscription(subscriptionId: string) {
   return (billing ?? []).map((b) => b.commerce_id as string);
 }
 
-async function deactivateSubscription(subscriptionId: string) {
+async function deactivateSiteSubscription(subscriptionId: string) {
   // Seuls les commerces rattachés à cet abonnement : un Site Pro activé sans Stripe (offert) ou
   // déjà passé sur un nouvel abonnement n'est pas touché.
   const commerceIds = await commercesOfSubscription(subscriptionId);
@@ -123,7 +200,7 @@ async function deactivateSubscription(subscriptionId: string) {
   );
 }
 
-async function reactivateSubscription(subscription: Stripe.Subscription) {
+async function reactivateSiteSubscription(subscription: Stripe.Subscription) {
   const commerceIds = await commercesOfSubscription(subscription.id);
   // Repli sur les métadonnées posées à la création (subscription_data.metadata) si la ligne de
   // facturation a été perdue ou effacée, sans écraser un autre abonnement rattaché au commerce.
@@ -153,18 +230,69 @@ async function reactivateSubscription(subscription: Stripe.Subscription) {
   );
 }
 
+// --- Abonnements bannière (Standard 99 €/mois, Sponsor Exclusif 249 €/mois) --------------------
+
+async function bannerOfSubscription(subscriptionId: string) {
+  const row = await must(
+    admin
+      .from("banner_subscriptions")
+      .select("banner_id")
+      .eq("stripe_subscription_id", subscriptionId)
+      .maybeSingle(),
+  );
+  return (row?.banner_id as string | undefined) ?? null;
+}
+
+// Arrêt de l'abonnement : la bannière disparaît et l'emplacement (exclusif compris) redevient
+// disponible pour les autres commerçants.
+async function endBannerSubscription(subscriptionId: string) {
+  const bannerId = await bannerOfSubscription(subscriptionId);
+  if (!bannerId) return;
+  await must(
+    admin
+      .from("banners")
+      .update({ active: false, expires_at: new Date().toISOString() })
+      .eq("id", bannerId),
+  );
+}
+
+// Abonnement en cours : diffusion sans date de fin ; résiliation programmée en fin de période →
+// la bannière reste visible (et l'exclusivité verrouillée) jusqu'à cette date.
+async function syncBannerSubscription(subscription: Stripe.Subscription) {
+  const bannerId = await bannerOfSubscription(subscription.id);
+  if (!bannerId) return; // checkout.session.completed crée la bannière.
+  const expiresAt = subscription.cancel_at_period_end
+    ? new Date(subscription.current_period_end * 1000).toISOString()
+    : null;
+  await must(
+    admin.from("banners").update({ active: true, expires_at: expiresAt }).eq("id", bannerId),
+  );
+}
+
+// ------------------------------------------------------------------------------------------------
+
+async function endSubscription(subscriptionId: string) {
+  await deactivateSiteSubscription(subscriptionId);
+  await endBannerSubscription(subscriptionId);
+}
+
 // Les événements peuvent arriver dans le désordre ou en double : on relit l'état courant de
 // l'abonnement chez Stripe plutôt que de se fier à la charge utile de l'événement.
 async function syncSubscription(subscriptionId: string) {
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  // Résiliation programmée (cancel_at_period_end) : le statut reste "active" jusqu'à l'échéance,
-  // le Site Pro aussi ; customer.subscription.deleted le coupe ensuite.
-  if (ACTIVE_STATUSES.has(subscription.status)) {
-    await reactivateSubscription(subscription);
-  } else if (ENDED_STATUSES.has(subscription.status)) {
-    await deactivateSubscription(subscription.id);
+  if (ENDED_STATUSES.has(subscription.status)) {
+    await endSubscription(subscription.id);
+    return;
   }
   // "incomplete" : premier paiement en cours, checkout.session.completed s'en charge.
+  if (!ACTIVE_STATUSES.has(subscription.status)) return;
+  if (subscription.metadata?.type === "banner") {
+    await syncBannerSubscription(subscription);
+  } else {
+    // Résiliation programmée (cancel_at_period_end) : le statut reste "active" jusqu'à
+    // l'échéance, le Site Pro aussi ; customer.subscription.deleted le coupe ensuite.
+    await reactivateSiteSubscription(subscription);
+  }
 }
 
 Deno.serve(async (req) => {
@@ -190,10 +318,10 @@ Deno.serve(async (req) => {
         await syncSubscription((event.data.object as Stripe.Subscription).id);
         break;
       case "customer.subscription.deleted":
-        await deactivateSubscription((event.data.object as Stripe.Subscription).id);
+        await endSubscription((event.data.object as Stripe.Subscription).id);
         break;
       case "invoice.paid": {
-        // Renouvellement mensuel (ou régularisation d'un impayé) : confirme le Site Pro.
+        // Renouvellement mensuel (ou régularisation d'un impayé) : confirme le service.
         const invoice = event.data.object as Stripe.Invoice;
         if (typeof invoice.subscription === "string") await syncSubscription(invoice.subscription);
         break;

@@ -21,7 +21,11 @@ export function validateLocality(value: LocalityValue): string | null {
   return null;
 }
 
-async function functionErrorMessage(error: unknown, fallback: string) {
+/** Message d'erreur renvoyé par une Edge Function (corps `{ error }`), sinon `fallback`. */
+export async function functionErrorMessage(
+  error: unknown,
+  fallback = (error as Error | null)?.message ?? "Erreur inattendue.",
+) {
   try {
     const body = await (error as { context?: Response }).context?.json();
     if (body?.error) return String(body.error);

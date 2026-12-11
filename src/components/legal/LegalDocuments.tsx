@@ -784,10 +784,12 @@ export function CgvPro() {
           euros par mois ; l'option «&nbsp;Vedette&nbsp;», consistant en une mise en avant
           temporaire de la Fiche pendant une durée de vingt-quatre heures, au tarif de neuf euros ;
           ainsi que la réservation d'emplacements de bannière publicitaire en haut ou en bas de
-          page, selon les formules Test d'une durée de sept jours, Standard et Sponsor Exclusif
-          d'une durée d'un mois calendaire chacune, aux tarifs affichés dans l'Espace Pro au jour de
-          la commande. Les caractéristiques essentielles de chaque Service sont décrites dans
-          l'Espace Pro préalablement à toute commande. SpotLocal se réserve la faculté de faire
+          page, selon la formule Test d'une durée de sept jours (paiement unique) et les formules
+          Standard et Sponsor Exclusif souscrites par abonnement mensuel, aux tarifs affichés dans
+          l'Espace Pro au jour de la commande. Le Sponsor Exclusif garantit au Commerçant d'être le
+          seul annonceur diffusé sur l'emplacement concerné de son département tant que son
+          abonnement est actif. Les caractéristiques essentielles de chaque Service sont décrites
+          dans l'Espace Pro préalablement à toute commande. SpotLocal se réserve la faculté de faire
           évoluer les fonctionnalités des Services, sans que cette évolution puisse affecter
           substantiellement un Service payant en cours d'exécution.
         </P>
@@ -818,10 +820,13 @@ export function CgvPro() {
           L'abonnement «&nbsp;Site Pro&nbsp;» est souscrit pour une durée d'un mois, tacitement
           reconduite pour des périodes successives d'un mois. Le Commerçant peut le résilier à tout
           moment depuis son Espace Pro ; la résiliation prend effet au terme de la période mensuelle
-          en cours, sans remboursement de la période entamée. L'option «&nbsp;Vedette&nbsp;» et les
-          réservations de bannière sont souscrites pour une durée ferme et déterminée, courant à
-          compter de leur activation ou, pour les formules mensuelles, du premier au dernier jour du
-          mois calendaire réservé.
+          en cours, sans remboursement de la période entamée. Les abonnements de bannière Standard
+          et Sponsor Exclusif sont souscrits pour une durée d'un mois à compter du paiement,
+          tacitement reconduite par périodes successives d'un mois, sans engagement de durée ; leur
+          résiliation depuis l'Espace Pro prend effet au terme de la période mensuelle en cours,
+          date à laquelle l'emplacement est libéré. L'option «&nbsp;Vedette&nbsp;» et la formule
+          Test sont souscrites pour une durée ferme et déterminée, courant à compter de leur
+          activation.
         </P>
         <P>
           Toute commande validée et payée est ferme et définitive. L'annulation anticipée d'une
