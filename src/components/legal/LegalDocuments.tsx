@@ -772,26 +772,25 @@ export function CgvPro() {
       <Art n="5" title="Description des Services">
         <P>
           SpotLocal met à la disposition du Commerçant, à titre gratuit, la création et la
-          publication d'une Fiche présentant l'Établissement, la publication d'Offres dans les
-          limites applicables à la formule gratuite, ainsi que des outils associés, tels que la
-          génération d'une affiche vitrine comportant un code QR et la consultation de statistiques
-          agrégées. Les associations et organismes à but non lucratif bénéficient, à titre gratuit,
-          de la publication de leur Fiche et de leurs événements.
+          publication d'une Fiche présentant l'Établissement et de ses événements, ainsi que des
+          outils associés, tels que la génération d'une affiche vitrine comportant un code QR et la
+          consultation de statistiques agrégées. Les associations et organismes à but non lucratif
+          bénéficient, à titre gratuit, de la publication de leur Fiche et de leurs événements.
         </P>
         <P>
           SpotLocal propose en outre, à titre onéreux, l'abonnement «&nbsp;Site Pro&nbsp;», donnant
-          accès à un site vitrine dédié et à la publication illimitée d'Offres, au tarif de dix-neuf
-          euros par mois ; l'option «&nbsp;Vedette&nbsp;», consistant en une mise en avant
-          temporaire de la Fiche pendant une durée de vingt-quatre heures, au tarif de neuf euros ;
-          ainsi que la réservation d'emplacements de bannière publicitaire en haut ou en bas de
-          page, selon la formule Test d'une durée de sept jours (paiement unique) et les formules
-          Standard et Sponsor Exclusif souscrites par abonnement mensuel, aux tarifs affichés dans
-          l'Espace Pro au jour de la commande. Le Sponsor Exclusif garantit au Commerçant d'être le
-          seul annonceur diffusé sur l'emplacement concerné de son département tant que son
-          abonnement est actif. Les caractéristiques essentielles de chaque Service sont décrites
-          dans l'Espace Pro préalablement à toute commande. SpotLocal se réserve la faculté de faire
-          évoluer les fonctionnalités des Services, sans que cette évolution puisse affecter
-          substantiellement un Service payant en cours d'exécution.
+          accès à un site vitrine dédié et à la publication d'Offres, dans la limite de trois Offres
+          simultanées, au tarif de dix-neuf euros par mois ; l'option «&nbsp;Vedette&nbsp;»,
+          consistant en une mise en avant temporaire de la Fiche pendant une durée de vingt-quatre
+          heures, au tarif de neuf euros ; ainsi que la réservation d'emplacements de bannière
+          publicitaire en haut ou en bas de page, selon la formule Test d'une durée de sept jours
+          (paiement unique) et les formules Standard et Sponsor Exclusif souscrites par abonnement
+          mensuel, aux tarifs affichés dans l'Espace Pro au jour de la commande. Le Sponsor Exclusif
+          garantit au Commerçant d'être le seul annonceur diffusé sur l'emplacement concerné de son
+          département tant que son abonnement est actif. Les caractéristiques essentielles de chaque
+          Service sont décrites dans l'Espace Pro préalablement à toute commande. SpotLocal se
+          réserve la faculté de faire évoluer les fonctionnalités des Services, sans que cette
+          évolution puisse affecter substantiellement un Service payant en cours d'exécution.
         </P>
       </Art>
 
@@ -827,6 +826,12 @@ export function CgvPro() {
           date à laquelle l'emplacement est libéré. L'option «&nbsp;Vedette&nbsp;» et la formule
           Test sont souscrites pour une durée ferme et déterminée, courant à compter de leur
           activation.
+        </P>
+        <P>
+          La fin de l'abonnement «&nbsp;Site Pro&nbsp;», pour quelque cause que ce soit
+          (résiliation, échéance, défaut de paiement ou remboursement), entraîne immédiatement la
+          perte de ses avantages, y compris le retrait des Offres en cours de publication. Le
+          remboursement d'un Service met fin sans délai aux avantages correspondants.
         </P>
         <P>
           Toute commande validée et payée est ferme et définitive. L'annulation anticipée d'une

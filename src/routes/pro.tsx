@@ -786,6 +786,10 @@ function ProDashboard({ userId }: { userId: string }) {
             commerce={commerce}
             boosted={isBoostActive(commerce)}
             accountType={accountType}
+            onUpgrade={() => {
+              setScreen("options");
+              setFocusSitePro((n) => n + 1);
+            }}
           />
         ) : null}
         {screen === "catalogue" && commerce.site_actif ? (
@@ -2048,18 +2052,24 @@ function PromoScreen({
   commerce,
   boosted,
   accountType,
+  onUpgrade,
 }: {
   userId: string;
   commerce: Commerce;
   boosted: boolean;
   accountType: AccountType;
+  /** Ouvre l'offre Site Pro (onglet Visibilité). */
+  onUpgrade: () => void;
 }) {
   const commerceId = commerce.id;
   const isAssociation = accountType === "association";
+  // Promos et arrivages : réservés au Site Pro actif (verrou réel côté base, voir
+  // 20261211160000_promos_site_pro_only.sql). Les événements restent gratuits.
+  const promosLocked = !isAssociation && !commerce.site_actif;
   const queryClient = useQueryClient();
   const [titre, setTitre] = useState("");
   const [kind, setKind] = useState<"promo" | "arrivage" | "evenement">(
-    isAssociation ? "evenement" : "promo",
+    isAssociation || promosLocked ? "evenement" : "promo",
   );
   const [description, setDescription] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
@@ -2103,7 +2113,8 @@ function PromoScreen({
   const activePromoCount = (promosQuery.data ?? []).filter(
     (p) => p.kind !== "evenement" && new Date(p.valide_jusqu_a).getTime() > Date.now(),
   ).length;
-  const limitReached = !isEvent && activePromoCount >= MAX_ACTIVE_PROMOS;
+  const limitReached = !isEvent && !promosLocked && activePromoCount >= MAX_ACTIVE_PROMOS;
+  const kindLocked = !isEvent && promosLocked;
 
   // Code PIN de validation en caisse : un seul code par commerce (valable pour toutes ses offres),
   // le même que celui de l'onglet Stats. Prérempli avec le code actuel, enregistré à la
@@ -2126,6 +2137,9 @@ function PromoScreen({
     mutationFn: async () => {
       if (isEvent && !eventDateTime) {
         throw new Error("Date et heure requises pour un événement.");
+      }
+      if (kindLocked) {
+        throw new Error("Les promos et arrivages sont réservés au Site Pro (19 €/mois).");
       }
       if (!isEvent && pinChanged) {
         if (!/^\d{4}$/.test(pinValue)) {
@@ -2274,7 +2288,25 @@ function PromoScreen({
         <h2 className="font-display text-lg font-extrabold text-foreground">
           {isAssociation ? "Publier un événement" : "Publier une offre ou un événement"}
         </h2>
-        {isAssociation ? null : (
+        {isAssociation ? null : promosLocked ? (
+          <div className="rounded-xl border border-mairie/30 bg-mairie/5 p-3 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-foreground">
+              <Lock className="h-3.5 w-3.5 shrink-0 text-mairie" />
+              Promos et arrivages : réservés au Site Pro (19 €/mois)
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              Jusqu'à {MAX_ACTIVE_PROMOS} offres simultanées avec le Site Pro. Vos événements
+              restent gratuits et illimités.
+            </p>
+            <button
+              type="button"
+              onClick={onUpgrade}
+              className="mt-2 font-bold text-mairie hover:underline"
+            >
+              Découvrir le Site Pro
+            </button>
+          </div>
+        ) : (
           <p className="text-xs text-muted-foreground">
             {activePromoCount}/{MAX_ACTIVE_PROMOS} promotions actives
           </p>
@@ -2300,6 +2332,9 @@ function PromoScreen({
                     : "border-border bg-card text-foreground hover:bg-secondary"
                 }`}
               >
+                {k !== "evenement" && promosLocked ? (
+                  <Lock className="mr-1 inline h-3 w-3 align-[-1px]" />
+                ) : null}
                 {k === "promo" ? "Promo" : k === "arrivage" ? "Arrivage" : "Événement"}
               </button>
             ))}
@@ -2499,16 +2534,18 @@ function PromoScreen({
 
         <button
           type="submit"
-          disabled={publishMutation.isPending || limitReached}
+          disabled={publishMutation.isPending || limitReached || kindLocked}
           className="w-full rounded-xl bg-gradient-promo py-3 text-sm font-bold text-promo-foreground disabled:opacity-60"
         >
           {publishMutation.isPending
             ? "Publication…"
-            : limitReached
-              ? "Limite atteinte"
-              : isEvent
-                ? "Publier l'événement"
-                : "Publier maintenant"}
+            : kindLocked
+              ? "Réservé au Site Pro"
+              : limitReached
+                ? "Limite atteinte"
+                : isEvent
+                  ? "Publier l'événement"
+                  : "Publier maintenant"}
         </button>
       </form>
 

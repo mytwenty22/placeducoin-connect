@@ -289,6 +289,44 @@ async function endSubscription(subscriptionId: string) {
   await endBannerSubscription(subscriptionId);
 }
 
+// Remboursement intégral : l'avantage payé est retiré sur-le-champ. Abonnement (Site Pro ou
+// bannière) : arrêté immédiatement chez Stripe (plus de prélèvement) et coupé ici -- la perte du
+// Site Pro expire aussi ses promos en ligne (trigger expire_promos_on_site_pro_loss). Option
+// Vedette : désactivée. Un remboursement partiel (geste commercial) ne coupe rien.
+async function handleRefund(charge: Stripe.Charge) {
+  if (!charge.refunded) {
+    console.warn(`Remboursement partiel ${charge.id} : aucun avantage coupé.`);
+    return;
+  }
+
+  if (typeof charge.invoice === "string") {
+    const invoice = await stripe.invoices.retrieve(charge.invoice);
+    if (typeof invoice.subscription !== "string") return;
+    const subscription = await stripe.subscriptions.retrieve(invoice.subscription);
+    if (!ENDED_STATUSES.has(subscription.status)) {
+      await stripe.subscriptions.cancel(subscription.id);
+    }
+    await endSubscription(subscription.id);
+    return;
+  }
+
+  if (typeof charge.payment_intent === "string") {
+    const sessions = await stripe.checkout.sessions.list({
+      payment_intent: charge.payment_intent,
+      limit: 1,
+    });
+    const metadata = sessions.data[0]?.metadata ?? {};
+    if (metadata.type === "boost" && metadata.commerce_id) {
+      await must(
+        admin
+          .from("commerces")
+          .update({ boost_actif: false, boost_expires_at: new Date().toISOString() })
+          .eq("id", metadata.commerce_id),
+      );
+    }
+  }
+}
+
 // Les événements peuvent arriver dans le désordre ou en double : on relit l'état courant de
 // l'abonnement chez Stripe plutôt que de se fier à la charge utile de l'événement.
 async function syncSubscription(subscriptionId: string) {
@@ -339,6 +377,9 @@ Deno.serve(async (req) => {
         if (typeof invoice.subscription === "string") await syncSubscription(invoice.subscription);
         break;
       }
+      case "charge.refunded":
+        await handleRefund(event.data.object as Stripe.Charge);
+        break;
       default:
         break;
     }

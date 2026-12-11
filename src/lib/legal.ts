@@ -26,7 +26,7 @@ export const LEGAL_IDENTITY = {
 
 // Version des CGU/CGV Espace Pro enregistrée avec chaque acceptation : à changer à chaque
 // modification substantielle du texte pour savoir quelle version chaque commerçant a acceptée.
-export const PRO_TERMS_VERSION = "2026-12-11";
+export const PRO_TERMS_VERSION = "2026-12-11b";
 
 // Version de la Charte Espace Mairies acceptée par chaque agent : la changer à chaque
 // modification substantielle redemande l'acceptation à la prochaine connexion.
