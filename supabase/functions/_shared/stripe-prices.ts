@@ -5,11 +5,11 @@ import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 // (src/routes/pro.tsx) doivent rester identiques ; ils sont revérifiés contre Stripe à chaque
 // création de session pour qu'un ID erroné ou une clé du mauvais mode échoue avant le paiement.
 export const STRIPE_PRICES = {
-  site_pro: { id: "price_1UIVrXLWT7Uw4Tn8jVK9jRGQ", amountCents: 1900, recurring: true },
-  boost: { id: "price_1UIVueLWT7Uw4Tn84eZDyETj", amountCents: 900, recurring: false },
-  banner_test: { id: "price_1UIVzfLWT7Uw4Tn8C1IA5aJm", amountCents: 2900, recurring: false },
-  banner_standard: { id: "price_1UIW0GLWT7Uw4Tn8c065m4YH", amountCents: 9900, recurring: true },
-  banner_exclusif: { id: "price_1UIW6dLWT7Uw4Tn8e33GyEIX", amountCents: 24900, recurring: true },
+  site_pro: { id: "price_1UlVrXLWT7Uw4Tn8jVK9jRGQ", amountCents: 1900, recurring: true },
+  boost: { id: "price_1UlVueLWT7Uw4Tn84eZDyETj", amountCents: 900, recurring: false },
+  banner_test: { id: "price_1UlVzfLWT7Uw4Tn8C1lA5aJm", amountCents: 2900, recurring: false },
+  banner_standard: { id: "price_1UlW0GLWT7Uw4Tn8c065m4YH", amountCents: 9900, recurring: true },
+  banner_exclusif: { id: "price_1UlW6dLWT7Uw4Tn8e33GyElX", amountCents: 24900, recurring: true },
 } as const;
 
 export type StripePriceKey = keyof typeof STRIPE_PRICES;
