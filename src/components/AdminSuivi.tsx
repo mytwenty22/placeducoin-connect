@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BadgeCheck, LayoutDashboard } from "lucide-react";
+import { BadgeCheck, LayoutDashboard, RotateCcw } from "lucide-react";
+import { AdminUtilisateurs } from "@/components/AdminUtilisateurs";
 import {
   Table,
   TableBody,
@@ -14,6 +15,8 @@ import {
   categorieOf,
   countByCategorie,
   countInscrits,
+  filterByCarte,
+  type CarteFilter,
   type Suivi,
   type SuiviCommerce,
 } from "@/lib/admin-suivi";
@@ -34,7 +37,10 @@ export function AdminSuivi() {
   const queryClient = useQueryClient();
   const [pendingOnly, setPendingOnly] = useState(false);
   const [categorie, setCategorie] = useState("");
+  const [carte, setCarte] = useState<CarteFilter | null>(null);
+  const [usersOpen, setUsersOpen] = useState(false);
   const [limit, setLimit] = useState(ROWS_STEP);
+  const tableRef = useRef<HTMLDivElement>(null);
 
   const suiviQuery = useQuery({ queryKey: SUIVI_KEY, queryFn: fetchSuivi });
 
@@ -58,10 +64,10 @@ export function AdminSuivi() {
   const commerces = useMemo(() => suiviQuery.data?.commerces ?? [], [suiviQuery.data]);
   const inscrits = useMemo(() => countInscrits(commerces), [commerces]);
   const categories = useMemo(() => countByCategorie(commerces), [commerces]);
-  const inCategorie = useMemo(
-    () => (categorie ? commerces.filter((c) => categorieOf(c) === categorie) : commerces),
-    [commerces, categorie],
-  );
+  const inCategorie = useMemo(() => {
+    const inCarte = filterByCarte(commerces, carte);
+    return categorie ? inCarte.filter((c) => categorieOf(c) === categorie) : inCarte;
+  }, [commerces, carte, categorie]);
   const pending = useMemo(() => inCategorie.filter((c) => !c.valide), [inCategorie]);
   const visible = pendingOnly ? pending : inCategorie;
 
@@ -72,6 +78,23 @@ export function AdminSuivi() {
   const selectPending = (value: boolean) => {
     setPendingOnly(value);
     setLimit(ROWS_STEP);
+  };
+  const resetFilters = () => {
+    setCarte(null);
+    setCategorie("");
+    setPendingOnly(false);
+    setLimit(ROWS_STEP);
+  };
+  // Une carte repart de zéro sur les autres filtres : le tableau affiche le nombre de la carte.
+  const selectCarte = (value: CarteFilter) => {
+    resetFilters();
+    if (carte === value) return;
+    setCarte(value);
+    setUsersOpen(false);
+    // Après le rendu : la fermeture du panneau Utilisateurs déplace le tableau.
+    requestAnimationFrame(() =>
+      tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
   };
 
   return (
@@ -97,12 +120,22 @@ export function AdminSuivi() {
               label="Commerçants inscrits"
               value={inscrits.total}
               hint={`+ ${inscrits.sansGerant.toLocaleString("fr-FR")} fiches sans gérant`}
+              active={carte === "inscrits"}
+              onClick={() => selectCarte("inscrits")}
             />
-            <StatCard label="Nouveaux inscrits" value={inscrits.nouveaux} hint="7 derniers jours" />
+            <StatCard
+              label="Nouveaux inscrits"
+              value={inscrits.nouveaux}
+              hint="7 derniers jours"
+              active={carte === "nouveaux"}
+              onClick={() => selectCarte("nouveaux")}
+            />
             <StatCard
               label="Utilisateurs"
               value={suiviQuery.data.utilisateurs}
               hint="Tous comptes confondus"
+              active={usersOpen}
+              onClick={() => setUsersOpen(!usersOpen)}
             />
             <StatCard
               label="Promos publiées"
@@ -110,6 +143,8 @@ export function AdminSuivi() {
               hint="En cours et expirées"
             />
           </div>
+
+          {usersOpen ? <AdminUtilisateurs onClose={() => setUsersOpen(false)} /> : null}
 
           <div className="surface-card mt-2 p-4">
             <p className="text-xs font-semibold text-muted-foreground">
@@ -128,13 +163,23 @@ export function AdminSuivi() {
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2">
+          {/* scroll-mt : le tableau ne doit pas passer sous l'en-tête fixe du site. */}
+          <div ref={tableRef} className="mt-4 flex scroll-mt-24 flex-wrap items-center gap-2">
             <Chip active={!pendingOnly} onClick={() => selectPending(false)}>
               Tous · {inCategorie.length}
             </Chip>
             <Chip active={pendingOnly} onClick={() => selectPending(true)}>
               En attente · {pending.length}
             </Chip>
+            {carte ? (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 rounded-full bg-secondary px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary/70"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Réinitialiser les filtres
+              </button>
+            ) : null}
             <select
               value={categorie}
               onChange={(e) => selectCategorie(e.target.value)}
@@ -221,7 +266,13 @@ function CommerceRow({
         {phone ? <p className="whitespace-nowrap text-muted-foreground">{phone}</p> : null}
         {!c.email && !phone ? "—" : null}
       </TableCell>
-      <TableCell>{c.source === "admin" ? "Admin" : "Inscription directe"}</TableCell>
+      <TableCell>
+        {c.source === "direct"
+          ? "Inscription directe"
+          : c.a_un_gerant
+            ? "Admin (fiche revendiquée)"
+            : "Admin"}
+      </TableCell>
       <TableCell>
         <span
           className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${
@@ -250,15 +301,40 @@ function CommerceRow({
   );
 }
 
-function StatCard({ label, value, hint }: { label: string; value: number; hint: string }) {
-  return (
-    <div className="surface-card p-4">
-      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
-      <p className="mt-1 font-display text-2xl font-extrabold text-foreground">
+function StatCard({
+  label,
+  value,
+  hint,
+  active = false,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  const content = (
+    <>
+      <span className="block text-xs font-semibold text-muted-foreground">{label}</span>
+      <span className="mt-1 block font-display text-2xl font-extrabold text-foreground">
         {value.toLocaleString("fr-FR")}
-      </p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
-    </div>
+      </span>
+      <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>
+    </>
+  );
+  if (!onClick) return <div className="surface-card p-4">{content}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`surface-card cursor-pointer p-4 text-left focus-visible:outline-2 focus-visible:outline-navy ${
+        active ? "outline-2 outline-navy" : "hover:outline-1 hover:outline-navy/40"
+      }`}
+    >
+      {content}
+    </button>
   );
 }
 

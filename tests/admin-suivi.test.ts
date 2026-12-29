@@ -3,6 +3,7 @@ import {
   categorieOf,
   countByCategorie,
   countInscrits,
+  filterByCarte,
   type SuiviCommerce,
 } from "../src/lib/admin-suivi";
 
@@ -55,6 +56,21 @@ describe("compteurs", () => {
       ["Boucherie", 2],
       ["Poissonnerie", 1],
     ]);
+  });
+
+  it("filtre le tableau comme les cartes : gérant obligatoire, puis 7 derniers jours", () => {
+    const now = Date.parse("2026-12-29T10:00:00Z");
+    const rows = [
+      commerce({ id: "recent" }),
+      commerce({ id: "ancien", inscrit_le: "2026-12-01T10:00:00Z" }),
+      commerce({ id: "importe", a_un_gerant: false, source: "admin" }),
+      commerce({ id: "revendique", source: "admin" }),
+    ];
+    const ids = (carte: Parameters<typeof filterByCarte>[1]) =>
+      filterByCarte(rows, carte, now).map((c) => c.id);
+    expect(ids(null)).toHaveLength(4);
+    expect(ids("inscrits")).toEqual(["recent", "ancien", "revendique"]);
+    expect(ids("nouveaux")).toEqual(["recent", "revendique"]);
   });
 
   it("ne compte pas les fiches sans gérant parmi les inscrits", () => {

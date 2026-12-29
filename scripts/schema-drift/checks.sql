@@ -154,6 +154,12 @@ exception when insufficient_privilege then
   insert into public.check_results values ('suivi refusé à un pro', true, sqlerrm);
 end $$;
 do $$ begin
+  perform public.admin_list_utilisateurs();
+  insert into public.check_results values ('utilisateurs refusés à un pro', false, 'lecture acceptée');
+exception when insufficient_privilege then
+  insert into public.check_results values ('utilisateurs refusés à un pro', true, sqlerrm);
+end $$;
+do $$ begin
   insert into public.commerce_validations (commerce_id) values ('00000000-0000-0000-0000-0000000000c4');
   insert into public.check_results values ('auto-validation refusée', false, 'écriture acceptée');
 exception when insufficient_privilege then
@@ -180,6 +186,13 @@ insert into public.check_results values
   ('statut identique dans la liste des fiches',
     (select verification_status = 'verifie' from public.admin_list_fiches()
       where commerce_id = '00000000-0000-0000-0000-0000000000c5'), null);
+insert into public.check_results
+  select 'utilisateurs : types et noms',
+    jsonb_path_exists(l, '$[*] ? (@.email == "admin@test" && @.type == "admin")')
+    and jsonb_path_exists(l, '$[*] ? (@.email == "pro@test" && @.type == "pro" && @.nom == "Pro")')
+    and jsonb_path_exists(l, '$[*] ? (@.email == "attaquant@test" && @.type == "client")')
+    and jsonb_array_length(l) = (public.admin_suivi_inscriptions()->>'utilisateurs')::int, null
+  from (select public.admin_list_utilisateurs() as l) t;
 reset role;
 
 select * from public.check_results;

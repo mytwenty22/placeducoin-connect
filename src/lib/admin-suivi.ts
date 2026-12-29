@@ -16,6 +16,15 @@ export type SuiviCommerce = {
   suspendu: boolean;
 };
 
+/** Une ligne de la RPC admin_list_utilisateurs. */
+export type Utilisateur = {
+  id: string;
+  inscrit_le: string;
+  email: string | null;
+  nom: string | null;
+  type: string;
+};
+
 export type Suivi = { utilisateurs: number; promos: number; commerces: SuiviCommerce[] };
 
 // Le métier est un texte libre (« Boucher », « Boucherie Martin »…) : on le ramène à une famille.
@@ -64,12 +73,28 @@ export function countByCategorie(commerces: SuiviCommerce[]): [string, number][]
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Filtre posé par un clic sur une carte compteur. */
+export type CarteFilter = "inscrits" | "nouveaux";
+
+/** Commerçants comptés par une carte : le tableau filtré affiche exactement le nombre de la carte. */
+export function filterByCarte(
+  commerces: SuiviCommerce[],
+  carte: CarteFilter | null,
+  now = Date.now(),
+): SuiviCommerce[] {
+  if (!carte) return commerces;
+  return commerces.filter(
+    (c) =>
+      c.a_un_gerant && (carte === "inscrits" || now - Date.parse(c.inscrit_le) <= SEVEN_DAYS_MS),
+  );
+}
+
 /** Commerçants inscrits = commerces ayant un gérant ; les fiches sans gérant sont à part. */
 export function countInscrits(commerces: SuiviCommerce[], now = Date.now()) {
-  const inscrits = commerces.filter((c) => c.a_un_gerant);
+  const inscrits = filterByCarte(commerces, "inscrits", now);
   return {
     total: inscrits.length,
-    nouveaux: inscrits.filter((c) => now - Date.parse(c.inscrit_le) <= SEVEN_DAYS_MS).length,
+    nouveaux: filterByCarte(commerces, "nouveaux", now).length,
     sansGerant: commerces.length - inscrits.length,
   };
 }
