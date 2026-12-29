@@ -8,6 +8,7 @@ import { AdminAddFiches } from "@/components/AdminAddFiches";
 import { AdminClaims } from "@/components/AdminClaims";
 import { AdminFiches } from "@/components/AdminFiches";
 import { AdminQuartiers } from "@/components/AdminQuartiers";
+import { AdminSuivi } from "@/components/AdminSuivi";
 import { AppHeader } from "@/components/AppHeader";
 import { EmailPasswordLogin } from "@/components/EmailPasswordLogin";
 import { supabase } from "@/lib/supabase";
@@ -71,7 +72,7 @@ function PageShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen bg-background">
       <AppHeader />
-      <main className="mx-auto max-w-3xl px-4 py-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 py-8">{children}</main>
     </div>
   );
 }
@@ -191,6 +192,8 @@ function AdminDashboard({ userId }: { userId: string }) {
           <LogOut className="h-3.5 w-3.5" /> Déconnexion
         </button>
       </header>
+
+      <AdminSuivi />
 
       <AdminClaims />
 

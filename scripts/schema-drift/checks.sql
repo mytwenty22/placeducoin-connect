@@ -130,4 +130,56 @@ end $$;
 select set_config('request.jwt.claim.role', '', false);
 reset role;
 
+-- 8. Suivi & Inscriptions : réservé aux admins ; « Valider » marche avec et sans gérant.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000ad', 'admin@test');
+insert into public.profiles (id, role) values ('00000000-0000-0000-0000-0000000000ad', 'admin');
+insert into public.commerces (id, owner_id, ville_id, slug, nom, trade, category, claimed, is_demo) values
+  ('00000000-0000-0000-0000-0000000000c5', null, '00000000-0000-0000-0000-0000000000f1',
+   'sans-gerant', 'Sans gérant', 'Boucher', 'bouche', false, false),
+  ('00000000-0000-0000-0000-0000000000c6', null, '00000000-0000-0000-0000-0000000000f1',
+   'demo', 'Démo', 'Boucher', 'bouche', false, true),
+  ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-00000000000c',
+   '00000000-0000-0000-0000-0000000000f1', 'revendiquee', 'Revendiquée', 'Boucher', 'bouche', true, false);
+insert into public.claim_requests (commerce_id, user_id, contact_name, phone, siret, status, reviewed_at)
+values ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-00000000000c',
+        'Autre', '0556000001', '73282932000074', 'approved', now() + interval '1 day');
+create table public.suivi_avant (id uuid, source text, valide boolean, n bigint);
+create table public.suivi_apres (id uuid, valide boolean);
+grant all on public.suivi_avant, public.suivi_apres to authenticated;
+set role authenticated;
+do $$ begin
+  perform public.admin_suivi_inscriptions();
+  insert into public.check_results values ('suivi refusé à un pro', false, 'lecture acceptée');
+exception when insufficient_privilege then
+  insert into public.check_results values ('suivi refusé à un pro', true, sqlerrm);
+end $$;
+do $$ begin
+  insert into public.commerce_validations (commerce_id) values ('00000000-0000-0000-0000-0000000000c4');
+  insert into public.check_results values ('auto-validation refusée', false, 'écriture acceptée');
+exception when insufficient_privilege then
+  insert into public.check_results values ('auto-validation refusée', true, sqlerrm);
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000ad', false);
+insert into suivi_avant
+  select (e->>'id')::uuid, e->>'source', (e->>'valide')::boolean, n
+  from jsonb_array_elements(public.admin_suivi_inscriptions()->'commerces') with ordinality as t(e, n);
+select public.admin_set_fiche_status('00000000-0000-0000-0000-0000000000c5', 'validate');
+select public.admin_set_fiche_status('00000000-0000-0000-0000-0000000000c4', 'validate');
+insert into suivi_apres
+  select (e->>'id')::uuid, (e->>'valide')::boolean
+  from jsonb_array_elements(public.admin_suivi_inscriptions()->'commerces') as t(e);
+insert into public.check_results values
+  ('suivi : démo exclue', not exists (select 1 from suivi_avant where id::text like '%c6'), null),
+  ('suivi : inscription la plus récente en premier',
+    (select id::text like '%c7' from suivi_avant where n = 1), null),
+  ('suivi : sources', (select string_agg(source, ',' order by id) from suivi_avant
+    where right(id::text, 2) in ('c4', 'c5', 'c7')) = 'direct,admin,admin', null),
+  ('suivi : en attente avant validation', (select bool_and(not valide) from suivi_avant), null),
+  ('validation manuelle avec et sans gérant',
+    (select bool_and(valide) from suivi_apres where right(id::text, 2) in ('c4', 'c5')), null),
+  ('statut identique dans la liste des fiches',
+    (select verification_status = 'verifie' from public.admin_list_fiches()
+      where commerce_id = '00000000-0000-0000-0000-0000000000c5'), null);
+reset role;
+
 select * from public.check_results;

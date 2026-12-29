@@ -161,6 +161,7 @@ export function AdminFiches() {
             : "Fiche réactivée",
       );
       void queryClient.invalidateQueries({ queryKey: LIST_KEY });
+      void queryClient.invalidateQueries({ queryKey: ["admin-suivi"] });
     },
     onError: (error: Error) => toast.error(error.message),
   });
